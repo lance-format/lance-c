@@ -4,11 +4,15 @@
 
 ## 0.2.x
 
+### 0.2.1
+
+Pins [Lance 15.0.0](https://github.com/lance-format/lance/releases/tag/v15.0.0) (`0134628a`) and retains the `v0.2.0` C ABI. The package includes the split headers and CMake consumer improvements from the preview series, with the same umbrella headers, library names and existing CMake targets.
+
 ### 0.2.1 previews
 
-The 0.2.1 preview series follows Lance 15.0 previews and release candidates through Lance 15.1.0-beta.2 while keeping the `v0.2.0` C ABI. It adds the published-export baseline and public type/signature checks, splits the C and C++ headers into domain declarations and opt-in inline definitions, and corrects CMake package and consumer linkage for installed and embedded builds.
+The 0.2.1 preview series spans Lance 15 and Lance 16 prereleases while keeping the `v0.2.0` C ABI. It adds the published-export baseline and public type/signature checks, splits the C and C++ headers into domain declarations and opt-in inline definitions, and corrects CMake package and consumer linkage for installed and embedded builds.
 
-Published previews: [beta.1](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.1), [beta.2](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.2), [beta.3](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.3), [beta.4](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.4), [beta.5](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.5), [beta.6](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.6). The [comparison from v0.2.0](https://github.com/lance-format/lance-c/compare/v0.2.0...v0.2.1-beta.6) lists the full set of changes.
+Published previews: [beta.1](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.1), [beta.2](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.2), [beta.3](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.3), [beta.4](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.4), [beta.5](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.5), [beta.6](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.6), [beta.7](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.7), [beta.8](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.8).
 
 ### 0.2.0
 

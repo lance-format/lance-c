@@ -261,7 +261,7 @@ Pushing a `v*.*.*` tag runs [`release.yml`](https://github.com/lance-format/lanc
 <a id="pre-tag-documentation-check"></a>
 ### Pre-tag documentation check
 
-Run this on `main` before starting the release workflow or tagging manually:
+Run these checks on the source commit you intend to tag:
 
 1. Scan the user-facing docs for release-specific versions and promises:
    ```bash
@@ -273,7 +273,7 @@ Run this on `main` before starting the release workflow or tagging manually:
 4. Confirm the README and guide do not name the release being cut as current and do not state what an unreleased version will contain.
 
 <a id="recommended-cut-a-release-via-actions-ui"></a>
-### Recommended: cut a release via Actions UI
+### Cut a release from `main` via Actions UI
 
 [`create-release.yml`](https://github.com/lance-format/lance-c/blob/main/.github/workflows/create-release.yml) is a `workflow_dispatch` entry point that bumps `Cargo.toml`, commits, tags, pushes, and dispatches `release.yml`:
 
@@ -285,40 +285,32 @@ Run this on `main` before starting the release workflow or tagging manually:
 3. Re-run with **dry_run** off. When the version changes, the workflow updates `Cargo.toml`, `Cargo.lock`, and the public version macros in `include/lance/version.h`, commits as `github-actions[bot]`, pushes the commit and tag, and triggers `release.yml` at the new tag's ref. With `release_type: current`, it tags the current release commit without another version commit.
 4. Run the post-publication check below before announcing the release.
 
-> **Branch protection:** If `main` is protected, allow `github-actions[bot]` (or the GitHub Actions integration) to bypass push restrictions, or configure `create-release.yml` with a PAT that has `contents: write`.
+If `main` is protected, merge the version update through a pull request and use `release_type: current` for the cut.
 
 <a id="manual-fallback"></a>
-### Manual fallback
+### Cut a release from the stable branch
 
-To cut a release manually without `create-release.yml`:
+`create-release.yml` always checks out `main`. To release from the 0.2.x maintenance branch, use the tag-triggered Release workflow:
 
-1. Choose the new semver version (for `0.x.y`, bump **minor** for breaking changes or new features, **patch** for bug fixes). In each block below, set `LANCE_C_VERSION` to that version without the `v` prefix, and let `TAG` name the release and its archives:
+1. On `release/0.2.x`, set the package version in `Cargo.toml`, refresh `Cargo.lock`, and synchronize `include/lance/version.h`. Set `LANCE_C_VERSION` to the candidate version without the `v` prefix.
    ```bash
    LANCE_C_VERSION=X.Y.Z
-   TAG="v$LANCE_C_VERSION"
-   ```
-2. On `main`, update `version = ...` in [`Cargo.toml`](https://github.com/lance-format/lance-c/blob/main/Cargo.toml), refresh `Cargo.lock`, and synchronize the public header macros:
-   ```bash
-   LANCE_C_VERSION=X.Y.Z
-   TAG="v$LANCE_C_VERSION"
-   git checkout main && git pull
-   # edit Cargo.toml version to "$LANCE_C_VERSION"
    cargo update -p lance-c
    python3 .github/scripts/sync-version-header.py "$LANCE_C_VERSION"
    python3 .github/scripts/sync-version-header.py --check
-   git checkout -b "chore/release-$LANCE_C_VERSION"
-   git commit -am "chore(release): $TAG"
+   cargo metadata --locked --format-version 1 >/dev/null
    ```
-3. Merge the version-bump PR into `main`, then tag and push:
+2. Commit and push the candidate. Run the five-platform packaging and installed-consumer checks on that branch using the same version. The workflow uploads build artifacts and skips the Publish GitHub Release job on branch refs.
    ```bash
-   LANCE_C_VERSION=X.Y.Z
-   TAG="v$LANCE_C_VERSION"
-   git checkout main && git pull
-   git tag "$TAG"
-   git push origin "$TAG"
+   gh workflow run release.yml --repo lance-format/lance-c \
+     --ref release/0.2.x -f version="$LANCE_C_VERSION"
    ```
-
-You can also run a dry-run build of [`release.yml`](https://github.com/lance-format/lance-c/blob/main/.github/workflows/release.yml) via Actions → **Release** → **Run workflow** with a placeholder test version such as `X.Y.Z-dev` (the `publish` job is skipped unless the ref is `refs/tags/v*`).
+3. Confirm the run tested the approved candidate commit and use its full SHA as `CANDIDATE_SHA`. After release approval, push an annotated tag for that commit. The tag push triggers Release, including publication.
+   ```bash
+   TAG="v$LANCE_C_VERSION"
+   git tag -a "$TAG" "$CANDIDATE_SHA" -m "Release $TAG"
+   git push origin "refs/tags/$TAG"
+   ```
 
 <a id="post-publication-check"></a>
 ### Post-publication check
