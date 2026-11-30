@@ -11,18 +11,18 @@ The release archives cover Linux x86_64 and AArch64 (glibc 2.28+), macOS arm64, 
 ```bash
 mkdir lance-c-quickstart && cd lance-c-quickstart
 
-# Replace vX.Y.Z with a tag from https://github.com/lance-format/lance-c/releases/latest
+# Copy the tag and archive filename from https://github.com/lance-format/lance-c/releases/latest
 TAG=vX.Y.Z
-ARCHIVE=lance-c-$TAG-x86_64-unknown-linux-gnu.tar.xz
+ARCHIVE=lance-c-$TAG-x86_64-unknown-linux-gnu.tar.zst
 
 curl -fLO "https://github.com/lance-format/lance-c/releases/download/$TAG/$ARCHIVE"
-curl -fLO "https://github.com/lance-format/lance-c/releases/download/$TAG/SHA512SUMS"
-sha512sum --ignore-missing -c SHA512SUMS
+curl -fLO "https://github.com/lance-format/lance-c/releases/download/$TAG/$ARCHIVE.sha512"
+sha512sum -c "$ARCHIVE.sha512"
 mkdir install
-tar -xJf "$ARCHIVE" -C install
+cmake -E chdir install cmake -E tar xf "../$ARCHIVE"
 ```
 
-On macOS arm64, set `ARCHIVE=lance-c-$TAG-aarch64-apple-darwin.tar.xz`, download its `.sha512` file, and verify it with `shasum -a 512 -c "$ARCHIVE.sha512"`. See [published prebuilt archives](https://github.com/lance-format/lance-c/blob/main/docs/building-and-packaging.md#published-prebuilt-archives) for the other targets, pkg-config usage, and the Windows `/MT` rules.
+For releases that list a `.tar.xz` archive, use that filename. CMake 3.22 or later extracts both formats. On macOS arm64, use the `aarch64-apple-darwin` archive and run `shasum -a 512 -c "$ARCHIVE.sha512"`. See [published prebuilt archives](https://github.com/lance-format/lance-c/blob/main/docs/building-and-packaging.md#published-prebuilt-archives) for the other targets, pkg-config usage, and the Windows `/MT` rules.
 
 For a CMake project, point `CMAKE_PREFIX_PATH` at the unpacked prefix, request C++20 for the wrapper, and link the C target:
 

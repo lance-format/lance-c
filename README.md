@@ -12,18 +12,20 @@ On Linux x86_64, use a C++20 compiler and CMake 3.22+ to build this C++ consumer
 
 The [C and C++ quickstart](docs/quickstart.md) follows the same installed-package flow and adds the C++ write/index/query workflow, the C scan example, and links to the generated API reference. The commands below are the short archive verification path.
 
+Each `.tar.zst` download contains the full SDK with static and shared libraries, C and C++ headers, the license, and CMake and pkg-config metadata. Windows archives also include the DLL import library. For releases that list a `.tar.xz` archive, use that filename with the same checksum and extraction commands.
+
 ```bash
 mkdir lance-c-quickstart && cd lance-c-quickstart
 
-# Replace vX.Y.Z with a stable tag from https://github.com/lance-format/lance-c/releases/latest
+# Copy the tag and archive filename from https://github.com/lance-format/lance-c/releases/latest
 TAG=vX.Y.Z
-ARCHIVE=lance-c-$TAG-x86_64-unknown-linux-gnu.tar.xz
+ARCHIVE=lance-c-$TAG-x86_64-unknown-linux-gnu.tar.zst
 
 curl -fLO "https://github.com/lance-format/lance-c/releases/download/$TAG/$ARCHIVE"
-curl -fLO "https://github.com/lance-format/lance-c/releases/download/$TAG/SHA512SUMS"
-sha512sum --ignore-missing -c SHA512SUMS
+curl -fLO "https://github.com/lance-format/lance-c/releases/download/$TAG/$ARCHIVE.sha512"
+sha512sum -c "$ARCHIVE.sha512"
 mkdir install
-tar -xJf "$ARCHIVE" -C install
+cmake -E chdir install cmake -E tar xf "../$ARCHIVE"
 
 git clone --depth 1 --branch "$TAG" https://github.com/lance-format/lance-c.git source
 cp -R source/examples/cmake-consumer consumer
