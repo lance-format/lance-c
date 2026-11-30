@@ -4,11 +4,19 @@
 
 ## 0.2.x
 
+### 0.2.1
+
+Pins Lance 15.0.0 (`0134628a`) and retains the `v0.2.0` C ABI. The package includes the split headers and CMake consumer improvements from the preview series, with the same umbrella headers, library names and existing CMake targets. [Lance 15.0.0 release](https://github.com/lance-format/lance/releases/tag/v15.0.0)
+
+CMake source/build migration for C++ wrapper users upgrading from `v0.2.0`. If your project includes `<lance/lance.hpp>` and relied on `LanceC::lance_c` to enable C++20, link `LanceC::lance_cpp`, or keep `LanceC::lance_c` and add `target_compile_features(my_app PRIVATE cxx_std_20)`.
+
+When moving from a preview to the stable build, avoid restore if the current or target dataset version uses MemWAL. Lance 15.0.0 can commit a restored manifest while the shard state stays at its current version. LabelList indices built or updated on format 2.0 files can include child values stored under a null list. Directory namespace version listings still support ascending continuation tokens.
+
 ### 0.2.1 previews
 
-The 0.2.1 preview series follows Lance 15.0 previews and release candidates through Lance 15.1.0-beta.2 while keeping the `v0.2.0` C ABI. It adds the published-export baseline and public type/signature checks, splits the C and C++ headers into domain declarations and opt-in inline definitions, and corrects CMake package and consumer linkage for installed and embedded builds.
+The 0.2.1 preview series spans Lance 15 and Lance 16 prereleases while keeping the `v0.2.0` C ABI. It adds the published-export baseline and public type/signature checks, splits the C and C++ headers into domain declarations and opt-in inline definitions, and corrects CMake package and consumer linkage for installed and embedded builds. The `beta.8` build bundles Lance 16.0.0-beta.5, including the MemWAL restore refusal, the LabelList null-list fix, and optimizations for combined scalar filters and ascending directory version pages on ordered S3.
 
-Published previews: [beta.1](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.1), [beta.2](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.2), [beta.3](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.3), [beta.4](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.4), [beta.5](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.5), [beta.6](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.6). The [comparison from v0.2.0](https://github.com/lance-format/lance-c/compare/v0.2.0...v0.2.1-beta.6) lists the full set of changes.
+Published previews include [beta.1](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.1), [beta.2](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.2), [beta.3](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.3), [beta.4](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.4), [beta.5](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.5), [beta.6](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.6), [beta.7](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.7), and [beta.8](https://github.com/lance-format/lance-c/releases/tag/v0.2.1-beta.8). [Changes from v0.2.0 through beta.8](https://github.com/lance-format/lance-c/compare/v0.2.0...v0.2.1-beta.8)
 
 ### 0.2.0
 
