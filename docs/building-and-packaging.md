@@ -110,7 +110,7 @@ On Windows, shared linkage also removes the `/MT` static-CRT requirement for con
 <a id="from-source-via-cargo-rust-developers"></a>
 ## Building from source via Cargo
 
-Source builds require Rust, **CMake 3.22+**, and **`protoc`**. Check `rust-version` in `Cargo.toml` at the ref you are building. The release platform matrix is defined in `.github/workflows/release.yml`, and `.github/baseline.env` defines the macOS deployment target.
+Source builds require Rust, **CMake 3.22+**, and **`protoc`**. Check `rust-version` in `Cargo.toml` at the ref you are building. The release platform matrix is defined in `.github/workflows/release.yml`, and `.github/baseline.env` defines the macOS deployment target. Release builds use exact stable Lance versions from crates.io with registry checksums in `Cargo.lock`. Cargo and CMake release builds use that lockfile.
 
 | Component | Target / minimum |
 | --- | --- |
@@ -123,7 +123,7 @@ Source builds require Rust, **CMake 3.22+**, and **`protoc`**. Check `rust-versi
 To build the library directly with Cargo:
 
 ```bash
-cargo build --release
+cargo build --locked --release
 ```
 
 This produces `target/release/liblance_c.{so,dylib}` (or `lance_c.dll`) and `target/release/liblance_c.a` (or `lance_c.lib`). Public headers are in [`include/lance/`](https://github.com/lance-format/lance-c/tree/main/include/lance).
@@ -300,10 +300,10 @@ If `main` is protected, merge the version update through a pull request and use 
    python3 .github/scripts/sync-version-header.py --check
    cargo metadata --locked --format-version 1 >/dev/null
    ```
-2. Commit and push the candidate. Run the five-platform packaging and installed-consumer checks on that branch using the same version. The workflow uploads build artifacts and skips the Publish GitHub Release job on branch refs.
+2. Commit and push the candidate. Run the five-platform packaging and installed-consumer checks on that branch. The workflow reads the archive version from `Cargo.toml` and checks it against `Cargo.lock`, the public header, and any supplied version input. It verifies the stable Lance registry inputs and builds with the committed lockfile. On branch refs it uploads build artifacts and skips the Publish GitHub Release job.
    ```bash
    gh workflow run release.yml --repo lance-format/lance-c \
-     --ref release/0.2.x -f version="$LANCE_C_VERSION"
+     --ref release/0.2.x
    ```
 3. Confirm the run tested the approved candidate commit and use its full SHA as `CANDIDATE_SHA`. After release approval, push an annotated tag for that commit. The tag push triggers Release, including publication.
    ```bash

@@ -6,7 +6,7 @@
 
 ### 0.2.1
 
-Pins [Lance 15.0.0](https://github.com/lance-format/lance/releases/tag/v15.0.0) (`0134628a`) and retains the `v0.2.0` C ABI. The package includes the split headers and CMake consumer improvements from the preview series, with the same umbrella headers, library names and existing CMake targets.
+Pins the [Lance 15.0.0 crates.io release](https://crates.io/crates/lance/15.0.0) and retains the `v0.2.0` C ABI. The package includes the split headers and CMake consumer improvements from the preview series, with the same umbrella headers, library names and existing CMake targets.
 
 CMake source/build migration for C++ wrapper users upgrading from `v0.2.0`. If your project includes `<lance/lance.hpp>` and relied on `LanceC::lance_c` to enable C++20, link `LanceC::lance_cpp`, or keep `LanceC::lance_c` and add `target_compile_features(my_app PRIVATE cxx_std_20)`.
 
