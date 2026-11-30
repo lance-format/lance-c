@@ -57,7 +57,12 @@ jobs:
           SOURCE_TREE: ${{ inputs.tree }}
           TARGET: ${{ inputs.target }}
         run: |
-          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          # Container jobs mount the checkout with the hosted runner's UID.
+          checked_out_tree=$(git -c safe.directory="$PWD" rev-parse 'HEAD^{tree}')
+          if [ "$checked_out_tree" != "$SOURCE_TREE" ]; then
+            echo "Checked out tree $checked_out_tree, expected $SOURCE_TREE" >&2
+            exit 1
+          fi
           echo "artifact=sdk-$SOURCE_TREE-$TARGET-$GITHUB_RUN_ATTEMPT" >>"$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
         if: runner.os != 'Windows'
