@@ -120,10 +120,10 @@ Use the `rust-version` in the checked-out `Cargo.toml` as the Rust minimum. Sour
 | Compiler | GCC / Clang 20; Apple Clang 15; MSVC (ClangCL on Windows ARM64) |
 | macOS | Apple silicon (`arm64`) only (`MACOSX_DEPLOYMENT_TARGET=11.0`) |
 
-To build the library directly with Cargo:
+To build the library directly with Cargo, use the committed lockfile:
 
 ```bash
-cargo build --release
+cargo build --locked --release
 ```
 
 This produces `target/release/liblance_c.{so,dylib}` (or `lance_c.dll`) and `target/release/liblance_c.a` (or `lance_c.lib`). Public headers are in [`include/lance/`](https://github.com/lance-format/lance-c/tree/main/include/lance).
@@ -137,9 +137,9 @@ cmake --build build --parallel
 cmake --install build --prefix /your/prefix
 ```
 
-An installed Corrosion 0.5 package in `CMAKE_PREFIX_PATH` is used before
-fetching the pinned Corrosion 0.5.1 sources. This also works on CMake 3.22;
-offline builds must provide the Rust dependencies separately.
+CMake uses the committed `Cargo.lock` to build the Rust libraries. An installed
+Corrosion 0.5 package in `CMAKE_PREFIX_PATH` is used before fetching the pinned
+Corrosion 0.5.1 sources. Offline builds must provide the Rust dependencies separately.
 
 The equivalent preset commands are `cmake --preset release`,
 `cmake --build --preset release`, and `ctest --preset release`.
@@ -261,7 +261,7 @@ Pushing a `v*.*.*` tag runs [`release.yml`](https://github.com/lance-format/lanc
 <a id="pre-tag-documentation-check"></a>
 ### Pre-tag documentation check
 
-Run these checks on the source commit you intend to tag. Confirm that every Lance crate is pinned to the same official stable Lance release.
+Run these checks on the source commit you intend to tag. Confirm that `Cargo.toml` pins every Lance dependency to the same exact stable version on crates.io and that `Cargo.lock` resolves those crates from the registry.
 
 1. Scan the user-facing docs for release-specific versions and promises:
    ```bash
@@ -275,7 +275,7 @@ Run these checks on the source commit you intend to tag. Confirm that every Lanc
 <a id="recommended-cut-a-release-via-actions-ui"></a>
 ### Cut a release from `main` via Actions UI
 
-The **Create Release** workflow runs on demand from `main`. It uses the Lance revision pinned in `Cargo.toml` and `Cargo.lock` for either release channel. [Workflow source](https://github.com/lance-format/lance-c/blob/main/.github/workflows/create-release.yml)
+The **Create Release** workflow runs on demand from `main`. Its inputs select the lance-c version and tag. Both tag channels build against the stable crates.io Lance release recorded in `Cargo.toml` and `Cargo.lock`. [Workflow source](https://github.com/lance-format/lance-c/blob/main/.github/workflows/create-release.yml)
 
 1. Open Actions → **Create Release** → **Run workflow** on `main`.
 2. Choose the version and channel:
@@ -298,10 +298,10 @@ Use the tag-triggered **Release** workflow for a maintenance branch or an approv
    python3 .github/scripts/sync-version-header.py --check
    cargo metadata --locked --format-version 1 >/dev/null
    ```
-2. Push the candidate to the maintenance branch or merge its pull request into `main`. Set `CANDIDATE_BRANCH` to the branch containing the candidate and run the five-platform packaging and installed-consumer checks. A run on a branch uploads build artifacts and skips the GitHub Release publication.
+2. Push the candidate to the maintenance branch or merge its pull request into `main`. Set `CANDIDATE_BRANCH` to the branch containing the candidate and run the five-platform packaging and installed-consumer checks. The workflow reads the lance-c version from `Cargo.toml` and checks it against `Cargo.lock`, the public header, and the optional `version` input. It verifies the Lance registry inputs and builds with the committed lockfile. A run on a branch uploads build artifacts and skips GitHub Release publication.
    ```bash
    gh workflow run release.yml --repo lance-format/lance-c \
-     --ref "$CANDIDATE_BRANCH" -f version="$LANCE_C_VERSION"
+     --ref "$CANDIDATE_BRANCH"
    ```
 3. Confirm the run passed on the approved commit and set `CANDIDATE_SHA` to its full SHA. Push an annotated tag at that commit to trigger publication.
    ```bash

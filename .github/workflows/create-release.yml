@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_type:
-        description: 'Version bump type (patch/minor/major bumps version, current keeps it unchanged)'
+        description: 'lance-c version bump (patch, minor, major, or current). Uses the locked stable Lance release from crates.io.'
         required: true
         default: 'patch'
         type: choice
@@ -17,7 +17,7 @@ on:
           - major
           - current
       release_channel:
-        description: 'Release channel (preview creates beta tag, stable creates release tag)'
+        description: 'lance-c tag channel (preview creates a beta tag, stable creates a release tag)'
         required: true
         default: 'preview'
         type: choice
@@ -149,6 +149,12 @@ jobs:
         run: |
           python3 .github/scripts/sync-version-header.py \
             "${{ steps.versions.outputs.crate_version }}"
+
+      - name: Verify release inputs
+        env:
+          EXPECTED_VERSION: ${{ steps.versions.outputs.crate_version }}
+        # This workflow checks out main regardless of the dispatch ref.
+        run: env -u GITHUB_REF_TYPE python3 .github/scripts/verify-release-inputs.py
 
       - name: Configure git identity
         run: |

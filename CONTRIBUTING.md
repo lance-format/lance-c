@@ -5,7 +5,7 @@
 Read [AGENTS.md](https://github.com/lance-format/lance-c/blob/main/AGENTS.md) before changing binding behavior. The design rules there take precedence over local convenience:
 
 - New capabilities start in the pinned Lance Rust core. If the public Rust entry point is missing, record the upstream prerequisite and leave the C/C++ change out of `lance-c`.
-- `main` and new releases track official stable Lance releases. Pin every Lance crate to the same release commit in `Cargo.toml`, update `Cargo.lock`, and test against that revision.
+- `main` and new releases track the newest stable Lance release on crates.io. Set every Lance dependency to the same exact version (`=X.Y.Z`) in `Cargo.toml`, update `Cargo.lock`, and validate against the published packages.
 - Keep the binding to representation, ownership, lifetimes, FFI input validation and error conversion. Do not add binding-only domain policy.
 - Add public API in all layers: an `extern "C"` function under `src/`, its declaration in `include/lance/`, the C++ wrapper in `include/lance/lance.hpp` (or the appropriate inline header), and tests.
 
@@ -23,8 +23,8 @@ The release platform matrix is defined in `.github/workflows/release.yml`. The m
 Use the Cargo build for day-to-day development:
 
 ```bash
-cargo check --all-targets
-cargo build --release
+cargo check --locked --all-targets
+cargo build --locked --release
 ```
 
 The CMake integration is the installed-consumer path:
@@ -35,7 +35,7 @@ cmake --build --preset release
 ctest --preset release
 ```
 
-`cargo build --release` writes the libraries to `target/release/`; public headers stay in `include/lance/`. The CMake presets may need network access for an uncached Corrosion or for Rust dependencies that are not already cached.
+`cargo build --locked --release` writes the libraries to `target/release/`; public headers stay in `include/lance/`. The CMake presets may need network access for an uncached Corrosion or for Rust dependencies that are not already cached.
 
 ## Test
 
