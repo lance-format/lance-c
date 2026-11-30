@@ -5,26 +5,26 @@
 Read [AGENTS.md](https://github.com/lance-format/lance-c/blob/main/AGENTS.md) before changing binding behavior. The design rules there take precedence over local convenience:
 
 - New capabilities start in the pinned Lance Rust core. If the public Rust entry point is missing, record the upstream prerequisite and leave the C/C++ change out of `lance-c`.
-- The selected core revision is recorded in `Cargo.toml` and `Cargo.lock`. Test the behavior of that revision, not a locally patched core.
+- `main` and new releases track the newest stable Lance release on crates.io. Set every Lance dependency to the same exact version (`=X.Y.Z`) in `Cargo.toml`, update `Cargo.lock`, and validate against the published packages.
 - Keep the binding to representation, ownership, lifetimes, FFI input validation and error conversion. Do not add binding-only domain policy.
 - Add public API in all layers: an `extern "C"` function under `src/`, its declaration in `include/lance/`, the C++ wrapper in `include/lance/lance.hpp` (or the appropriate inline header), and tests.
 
 ## Prerequisites
 
-- Rust 1.98.0 or newer, CMake 3.22 or newer, and `protoc`.
+- Rust `rust-version` or newer (see the checked-out `Cargo.toml`), CMake 3.22 or newer, and `protoc`.
 - A C11 compiler for the C API and a C++20 compiler for the C++ wrappers.
 - Linux x86_64 for the pinned Doxygen installer. Other hosts can install Doxygen 1.12.0 and pass `DOXYGEN_BIN` instead.
 - Optional: `abigail-tools` for the ABI type check, and sanitizer runtimes for the native consumer tests.
 
-The Rust minimum is the `rust-version` value in [`Cargo.toml`](https://github.com/lance-format/lance-c/blob/main/Cargo.toml) (currently 1.98.0). The release platform matrix is defined in [`.github/workflows/release.yml`](https://github.com/lance-format/lance-c/blob/main/.github/workflows/release.yml); [`.github/baseline.env`](https://github.com/lance-format/lance-c/blob/main/.github/baseline.env) only sets the macOS deployment target. The full build contract is documented in [Building, Packaging, and Releasing](https://github.com/lance-format/lance-c/blob/main/docs/building-and-packaging.md).
+The release platform matrix is defined in `.github/workflows/release.yml`. The macOS deployment target is defined in `.github/baseline.env`. See the full build contract in [Building, Packaging, and Releasing](https://github.com/lance-format/lance-c/blob/main/docs/building-and-packaging.md).
 
 ## Build
 
 Use the Cargo build for day-to-day development:
 
 ```bash
-cargo check --all-targets
-cargo build --release
+cargo check --locked --all-targets
+cargo build --locked --release
 ```
 
 The CMake integration is the installed-consumer path:
@@ -35,7 +35,7 @@ cmake --build --preset release
 ctest --preset release
 ```
 
-`cargo build --release` writes the libraries to `target/release/`; public headers stay in `include/lance/`. The CMake presets may need network access for an uncached Corrosion or for Rust dependencies that are not already cached.
+`cargo build --locked --release` writes the libraries to `target/release/`; public headers stay in `include/lance/`. The CMake presets may need network access for an uncached Corrosion or for Rust dependencies that are not already cached.
 
 ## Test
 

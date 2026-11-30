@@ -110,20 +110,20 @@ On Windows, shared linkage also removes the `/MT` static-CRT requirement for con
 <a id="from-source-via-cargo-rust-developers"></a>
 ## Building from source via Cargo
 
-Source builds of the current tree require **Rust 1.98.0+**, **CMake 3.22+**, and **`protoc`**. The Rust minimum is the `rust-version` value in [`Cargo.toml`](https://github.com/lance-format/lance-c/blob/main/Cargo.toml), and the release platform matrix is defined in [`release.yml`](https://github.com/lance-format/lance-c/blob/main/.github/workflows/release.yml). [`.github/baseline.env`](https://github.com/lance-format/lance-c/blob/main/.github/baseline.env) only sets the macOS deployment target used by the baseline build:
+Use the `rust-version` in the checked-out `Cargo.toml` as the Rust minimum. Source builds also require **CMake 3.22+** and **`protoc`**. The release platform matrix and macOS deployment target are defined in the repository. [`release.yml`](https://github.com/lance-format/lance-c/blob/main/.github/workflows/release.yml) · [`.github/baseline.env`](https://github.com/lance-format/lance-c/blob/main/.github/baseline.env)
 
 | Component | Target / minimum |
 | --- | --- |
-| Rust | 1.98.0+ |
+| Rust | `rust-version` in `Cargo.toml` |
 | CMake | 3.22+ |
 | C / C++ | C11 or C++20 |
 | Compiler | GCC / Clang 20; Apple Clang 15; MSVC (ClangCL on Windows ARM64) |
 | macOS | Apple silicon (`arm64`) only (`MACOSX_DEPLOYMENT_TARGET=11.0`) |
 
-To build the library directly with Cargo:
+To build the library directly with Cargo, use the committed lockfile:
 
 ```bash
-cargo build --release
+cargo build --locked --release
 ```
 
 This produces `target/release/liblance_c.{so,dylib}` (or `lance_c.dll`) and `target/release/liblance_c.a` (or `lance_c.lib`). Public headers are in [`include/lance/`](https://github.com/lance-format/lance-c/tree/main/include/lance).
@@ -137,9 +137,9 @@ cmake --build build --parallel
 cmake --install build --prefix /your/prefix
 ```
 
-An installed Corrosion 0.5 package in `CMAKE_PREFIX_PATH` is used before
-fetching the pinned Corrosion 0.5.1 sources. This also works on CMake 3.22;
-offline builds must provide the Rust dependencies separately.
+CMake uses the committed `Cargo.lock` to build the Rust libraries. An installed
+Corrosion 0.5 package in `CMAKE_PREFIX_PATH` is used before fetching the pinned
+Corrosion 0.5.1 sources. Offline builds must provide the Rust dependencies separately.
 
 The equivalent preset commands are `cmake --preset release`,
 `cmake --build --preset release`, and `ctest --preset release`.
@@ -261,7 +261,7 @@ Pushing a `v*.*.*` tag runs [`release.yml`](https://github.com/lance-format/lanc
 <a id="pre-tag-documentation-check"></a>
 ### Pre-tag documentation check
 
-Run this on `main` before starting the release workflow or tagging manually:
+Run these checks on the source commit you intend to tag. Confirm that `Cargo.toml` pins every Lance dependency to the same exact stable version on crates.io and that `Cargo.lock` resolves those crates from the registry.
 
 1. Scan the user-facing docs for release-specific versions and promises:
    ```bash
@@ -273,52 +273,42 @@ Run this on `main` before starting the release workflow or tagging manually:
 4. Confirm the README and guide do not name the release being cut as current and do not state what an unreleased version will contain.
 
 <a id="recommended-cut-a-release-via-actions-ui"></a>
-### Recommended: cut a release via Actions UI
+### Cut a release from `main` via Actions UI
 
-[`create-release.yml`](https://github.com/lance-format/lance-c/blob/main/.github/workflows/create-release.yml) is a `workflow_dispatch` entry point that bumps `Cargo.toml`, commits, tags, pushes, and dispatches `release.yml`:
+The **Create Release** workflow runs on demand from `main`. Its inputs select the lance-c version and tag. Both tag channels build against the stable crates.io Lance release recorded in `Cargo.toml` and `Cargo.lock`. [Workflow source](https://github.com/lance-format/lance-c/blob/main/.github/workflows/create-release.yml)
 
 1. Open Actions → **Create Release** → **Run workflow** on `main`.
-2. Choose:
-   - **release_type**: `patch` / `minor` / `major`. Use `current` to keep the version in `Cargo.toml`: with `stable` after the release PR has set the baseline version, or with `preview` to cut another beta on the same base version.
-   - **release_channel**: `preview` (tags `vX.Y.Z-beta.N`, auto-incremented) or `stable` (tags `vX.Y.Z`).
-   - **dry_run**: leave on for the first run to preview the computed tag and version without pushing.
-3. Re-run with **dry_run** off. When the version changes, the workflow updates `Cargo.toml`, `Cargo.lock`, and the public version macros in `include/lance/version.h`, commits as `github-actions[bot]`, pushes the commit and tag, and triggers `release.yml` at the new tag's ref. With `release_type: current`, it tags the current release commit without another version commit.
+2. Choose the version and channel:
+   - `release_type` selects `patch`, `minor`, `major`, or `current`. Choose `current` to keep the existing major, minor, and patch numbers.
+   - `release_channel` selects the lance-c tag. Choose `stable` for `vX.Y.Z` or `preview` for `vX.Y.Z-beta.N` with the next available beta number.
+   - Leave `dry_run` on for the first run to check the computed tag and version.
+3. On protected `main`, merge the version update through a pull request and confirm the dry run selects the approved version with `release_type: current` and the chosen channel. Run with `dry_run` off to cut the release. When the workflow changes the version, it updates `Cargo.toml`, `Cargo.lock`, and `include/lance/version.h` before tagging and dispatching the **Release** workflow.
 4. Run the post-publication check below before announcing the release.
 
-> **Branch protection:** If `main` is protected, allow `github-actions[bot]` (or the GitHub Actions integration) to bypass push restrictions, or configure `create-release.yml` with a PAT that has `contents: write`.
-
 <a id="manual-fallback"></a>
-### Manual fallback
+### Tag an approved release commit manually
 
-To cut a release manually without `create-release.yml`:
+Use the tag-triggered **Release** workflow for a maintenance branch or an approved candidate on `main`.
 
-1. Choose the new semver version (for `0.x.y`, bump **minor** for breaking changes or new features, **patch** for bug fixes). In each block below, set `LANCE_C_VERSION` to that version without the `v` prefix, and let `TAG` name the release and its archives:
+1. Set `LANCE_C_VERSION` to the candidate version without the `v` prefix. Update the package version in `Cargo.toml`, refresh `Cargo.lock`, and synchronize the public version macros.
    ```bash
    LANCE_C_VERSION=X.Y.Z
-   TAG="v$LANCE_C_VERSION"
-   ```
-2. On `main`, update `version = ...` in [`Cargo.toml`](https://github.com/lance-format/lance-c/blob/main/Cargo.toml), refresh `Cargo.lock`, and synchronize the public header macros:
-   ```bash
-   LANCE_C_VERSION=X.Y.Z
-   TAG="v$LANCE_C_VERSION"
-   git checkout main && git pull
-   # edit Cargo.toml version to "$LANCE_C_VERSION"
    cargo update -p lance-c
    python3 .github/scripts/sync-version-header.py "$LANCE_C_VERSION"
    python3 .github/scripts/sync-version-header.py --check
-   git checkout -b "chore/release-$LANCE_C_VERSION"
-   git commit -am "chore(release): $TAG"
+   cargo metadata --locked --format-version 1 >/dev/null
    ```
-3. Merge the version-bump PR into `main`, then tag and push:
+2. Push the candidate to the maintenance branch or merge its pull request into `main`. Set `CANDIDATE_BRANCH` to the branch containing the candidate and run the five-platform packaging and installed-consumer checks. The workflow reads the lance-c version from `Cargo.toml` and checks it against `Cargo.lock`, the public header, and the optional `version` input. It verifies the Lance registry inputs and builds with the committed lockfile. A run on a branch uploads build artifacts and skips GitHub Release publication.
    ```bash
-   LANCE_C_VERSION=X.Y.Z
-   TAG="v$LANCE_C_VERSION"
-   git checkout main && git pull
-   git tag "$TAG"
-   git push origin "$TAG"
+   gh workflow run release.yml --repo lance-format/lance-c \
+     --ref "$CANDIDATE_BRANCH"
    ```
-
-You can also run a dry-run build of [`release.yml`](https://github.com/lance-format/lance-c/blob/main/.github/workflows/release.yml) via Actions → **Release** → **Run workflow** with a placeholder test version such as `X.Y.Z-dev` (the `publish` job is skipped unless the ref is `refs/tags/v*`).
+3. Confirm the run passed on the approved commit and set `CANDIDATE_SHA` to its full SHA. Push an annotated tag at that commit to trigger publication.
+   ```bash
+   TAG="v$LANCE_C_VERSION"
+   git tag -a "$TAG" "$CANDIDATE_SHA" -m "Release $TAG"
+   git push origin "refs/tags/$TAG"
+   ```
 
 <a id="post-publication-check"></a>
 ### Post-publication check

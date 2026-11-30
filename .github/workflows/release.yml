@@ -9,8 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to build (without leading 'v')"
-        required: true
+        description: "Expected lance-c version (optional; checked against Cargo.toml)"
+        required: false
+        type: string
 
 permissions:
   contents: write   # needed for softprops/action-gh-release
@@ -19,8 +20,25 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  verify-inputs:
+    name: Verify release inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify package version and dependency sources
+        id: verify
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: python3 .github/scripts/verify-release-inputs.py
+
   build:
     name: Build (${{ matrix.target }}${{ matrix.artifact_suffix }})
+    needs: verify-inputs
     runs-on: ${{ matrix.os }}
     container:
       # An expression evaluating to empty means "no container" — the job runs
@@ -97,14 +115,6 @@ jobs:
           cargo --version
           cmake --version
           git rev-parse HEAD
-      - name: Resolve version
-        id: ver
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "version=${{ inputs.version }}" >>"$GITHUB_OUTPUT"
-          else
-            echo "version=${GITHUB_REF_NAME#v}" >>"$GITHUB_OUTPUT"
-          fi
       - name: Configure + build
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib
@@ -131,8 +141,8 @@ jobs:
         id: pack
         env:
           XZ_OPT: -T0
+          VERSION: ${{ needs.verify-inputs.outputs.version }}
         run: |
-          VERSION=${{ steps.ver.outputs.version }}
           TARGET=${{ matrix.target }}
           SUFFIX=${{ matrix.artifact_suffix }}
           ARCHIVE="lance-c-v${VERSION}-${TARGET}${SUFFIX}.tar.xz"
@@ -158,6 +168,7 @@ jobs:
 
   build-windows:
     name: Build (${{ matrix.target }})
+    needs: verify-inputs
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
@@ -178,10 +189,7 @@ jobs:
       RUST_BACKTRACE: "1"
     steps:
       - uses: actions/checkout@v4
-      - name: Enable long paths for Lance dependency checkout
-        shell: pwsh
-        run: git config --global core.longpaths true
-      - uses: dtolnay/rust-toolchain@1.98.0
+      - uses: dtolnay/rust-toolchain@1.95.0
       - uses: Swatinem/rust-cache@v2
         with:
           # Corrosion writes dependencies under the CMake build tree.
@@ -234,23 +242,13 @@ jobs:
           -CMakeGenerator "${{ matrix.generator }}"
           -CMakeToolset "${{ matrix.toolset }}"
           -AbiBaseline ".github/abi-baseline/v0.2.0-exports.txt"
-      - name: Resolve version
-        id: ver
-        shell: pwsh
-        run: |
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            $version = "${{ inputs.version }}"
-          } else {
-            $version = "${{ github.ref_name }}".TrimStart('v')
-          }
-          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
       - name: Tar
         id: pack
         shell: bash
         env:
           XZ_OPT: -T0
+          VERSION: ${{ needs.verify-inputs.outputs.version }}
         run: |
-          VERSION=${{ steps.ver.outputs.version }}
           TARGET=${{ matrix.target }}
           ARCHIVE="lance-c-v${VERSION}-${TARGET}.tar.xz"
           tar -C stage -cJf "${ARCHIVE}" .
