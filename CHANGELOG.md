@@ -1,6 +1,6 @@
 # Changelog
 
-`lance-c` follows [Semantic Versioning](https://semver.org/). Every published tag has release notes on the [GitHub releases page](https://github.com/lance-format/lance-c/releases); this file summarizes the published lines and links to the authoritative notes.
+`lance-c` follows [Semantic Versioning](https://semver.org/). This changelog records release notes and summarizes earlier release lines. See the [GitHub releases page](https://github.com/lance-format/lance-c/releases) for downloads and published notes.
 
 ## 0.2.x
 
@@ -30,4 +30,4 @@ The 0.1.x development line (`v0.1.2` through `v0.1.9`) preceded the stable 0.2.0
 
 ## Reporting a change
 
-Changes that affect the public C ABI, the C++ wrapper behavior, or the published package layout belong in the release notes for the tag that carries them. This summary is updated when a release line changes; the linked release notes remain the complete per-release record.
+Record changes to the public C ABI, C++ wrapper behavior, and published package layout in the notes for the version that carries them. The release PR puts the complete notes under `### X.Y.Z` with the exact Cargo package version, including any prerelease suffix. The Release workflow uses that entry for the GitHub release body.

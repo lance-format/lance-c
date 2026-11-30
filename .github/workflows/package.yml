@@ -1,0 +1,211 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright The Lance Authors
+
+name: Build and test SDK
+on:
+  workflow_call:
+    inputs:
+      runner:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+      container:
+        type: string
+      version:
+        required: true
+        type: string
+      tree:
+        required: true
+        type: string
+      architecture:
+        type: string
+      generator:
+        type: string
+      toolset:
+        type: string
+      timeout:
+        type: number
+        default: 120
+
+permissions:
+  contents: read
+
+env:
+  ARCHIVE: lance-c-v${{ inputs.version }}-${{ inputs.target }}.tar.zst
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+
+jobs:
+  build:
+    name: Build SDK
+    runs-on: ${{ inputs.runner }}
+    container:
+      image: ${{ inputs.container }}
+    timeout-minutes: ${{ inputs.timeout }}
+    outputs:
+      artifact: ${{ steps.archive.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify checkout and name artifact
+        id: archive
+        shell: bash
+        env:
+          SOURCE_TREE: ${{ inputs.tree }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          echo "artifact=sdk-$SOURCE_TREE-$TARGET-$GITHUB_RUN_ATTEMPT" >>"$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+        if: runner.os != 'Windows'
+        with:
+          targets: ${{ inputs.target }}
+      - uses: dtolnay/rust-toolchain@1.95.0
+        if: runner.os == 'Windows'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> ${{ runner.os == 'Windows' && format('build/{0}/Release/cargo/build', inputs.architecture) || 'build/cargo/build' }}"
+          key: ${{ inputs.target }}
+      - uses: ./.github/actions/setup-protoc
+        if: runner.os != 'macOS'
+      - name: Install Clang 20 (Linux)
+        if: runner.os == 'Linux'
+        run: manylinux-install-clang -v 20.1.8.0
+      - name: Install protobuf (macOS)
+        if: runner.os == 'macOS'
+        run: brew install protobuf
+      - name: Load macOS deployment target
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          source .github/baseline.env
+          echo "MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET" >>"$GITHUB_ENV"
+      - name: Assert native Windows ARM64 toolchain
+        if: inputs.architecture == 'ARM64'
+        run: pwsh -File .github/scripts/assert-windows-arm64-host.ps1
+      - name: Configure, build and install Unix SDK
+        if: runner.os != 'Windows'
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build build --parallel
+          cmake --install build --prefix stage
+          bash .github/scripts/strip-release-shared.sh stage "${{ runner.os }}"
+      - name: Configure Windows SDK
+        if: runner.os == 'Windows'
+        run: >
+          cmake -S . -B build -G "${{ inputs.generator }}" -A ${{ inputs.architecture }}
+          ${{ inputs.toolset != '' && format('-T {0}', inputs.toolset) || '' }}
+          -DCMAKE_BUILD_TYPE=Release -DLANCE_C_CRT_STATIC=ON
+      - name: Assert ARM64 ClangCL configuration
+        if: inputs.architecture == 'ARM64'
+        shell: pwsh
+        run: |
+          $cache = Get-Content -LiteralPath build\CMakeCache.txt
+          if ($cache -notcontains 'CMAKE_GENERATOR:INTERNAL=Visual Studio 18 2026') {
+            throw 'CMake did not select Visual Studio 18 2026'
+          }
+          if ($cache -notcontains 'CMAKE_GENERATOR_PLATFORM:INTERNAL=ARM64') {
+            throw 'CMake did not select the ARM64 platform'
+          }
+          if (-not ($cache -match '^CMAKE_GENERATOR_TOOLSET(?::[^=]+)?=ClangCL$')) {
+            throw 'CMake did not select the ClangCL toolset'
+          }
+          $compilerFiles = @(
+            Get-ChildItem -LiteralPath build\CMakeFiles -Recurse `
+              -Filter CMakeCCompiler.cmake | Select-Object -First 1
+            Get-ChildItem -LiteralPath build\CMakeFiles -Recurse `
+              -Filter CMakeCXXCompiler.cmake | Select-Object -First 1
+          )
+          if ($compilerFiles.Count -ne 2 -or $compilerFiles -contains $null) {
+            throw 'CMake did not emit both C and CXX compiler configuration files'
+          }
+          foreach ($compilerFile in $compilerFiles) {
+            $compilerConfig = Get-Content -LiteralPath $compilerFile.FullName -Raw
+            if ($compilerConfig -notmatch
+                'set\(CMAKE_C(?:XX)?_COMPILER_ID "Clang"\)') {
+              throw "CMake compiler ID is not Clang in $($compilerFile.FullName)"
+            }
+            if ($compilerConfig -notmatch
+                '(?i)set\(CMAKE_C(?:XX)?_COMPILER ".*[/\\]Llvm[/\\]Arm64[/\\]bin[/\\]clang-cl\.exe"\)') {
+              throw "CMake compiler is not the Visual Studio ARM64 clang-cl: $($compilerFile.FullName)"
+            }
+          }
+      - name: Build and install Windows SDK
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cmake --build build --config Release --parallel 4
+          cmake --install build --prefix stage --config Release
+      - name: Pack the full SDK
+        shell: bash
+        run: cmake -E chdir stage cmake "-DARCHIVE=../$ARCHIVE" -P ../.github/scripts/pack-release.cmake
+      - name: Upload SDK and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.archive.outputs.artifact }}
+          path: |
+            ${{ env.ARCHIVE }}
+            ${{ env.ARCHIVE }}.sha256
+            ${{ env.ARCHIVE }}.sha512
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+  test:
+    name: Test installed SDK (${{ needs.build.outputs.artifact }})
+    needs: build
+    runs-on: ${{ inputs.runner }}
+    container:
+      image: ${{ inputs.container }}
+    timeout-minutes: ${{ inputs.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+      - name: Unpack SDK
+        shell: bash
+        run: |
+          cmake -E sha256sum "$ARCHIVE" | tr -d '\r' | diff - "$ARCHIVE.sha256"
+          mkdir extracted
+          cmake -E chdir extracted cmake -E tar xf "../$ARCHIVE"
+          test -s extracted/share/licenses/lance-c/LICENSE
+      - name: Install Clang 20 and pkg-config (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          manylinux-install-clang -v 20.1.8.0
+          command -v pkg-config >/dev/null || dnf install -y pkgconf-pkg-config
+      - name: Install pkg-config and load deployment target (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          brew install pkgconf
+          source .github/baseline.env
+          echo "MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET" >>"$GITHUB_ENV"
+      - name: Verify Linux runtime dependencies
+        if: runner.os == 'Linux'
+        run: bash .github/scripts/verify-linux-staging.sh extracted ${{ inputs.target }}
+      - name: Verify Unix ABI and installed C and C++ consumers
+        if: runner.os != 'Windows'
+        env:
+          CC: clang
+          CXX: clang++
+        run: bash .github/scripts/verify-cmake-consumer.sh --from-install-prefix extracted
+      - name: Verify Windows ABI and installed C and C++ consumers
+        if: runner.os == 'Windows'
+        run: >
+          pwsh -File .github/scripts/verify-windows-staging.ps1
+          -Prefix extracted -SourceRoot .
+          -WorkDir "$env:RUNNER_TEMP\lance-c-windows-acceptance"
+          -Architecture ${{ inputs.architecture }}
+          -CMakeGenerator "${{ inputs.generator }}"
+          -CMakeToolset "${{ inputs.toolset }}"
+          -AbiBaseline ".github/abi-baseline/v0.2.0-exports.txt"

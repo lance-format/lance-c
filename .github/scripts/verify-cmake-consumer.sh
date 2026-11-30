@@ -21,7 +21,7 @@
 #
 #   verify-cmake-consumer.sh --from-install-prefix <install-prefix>
 #     Build and run the same consumers against an already-installed prefix
-#     (e.g. `stage` in release.yml).
+#     (e.g. the extracted SDK in package.yml).
 
 set -euo pipefail
 
@@ -143,6 +143,7 @@ verify_pkg_config_consumer() {
 
 verify_consumer_prefix() {
     local install_prefix=$1
+    local abi_baseline="$repo_root/.github/abi-baseline/v0.2.0-exports.txt"
     echo "==> Verifying installed artifacts in $install_prefix"
     case "$(uname -s)" in
         Darwin)
@@ -150,12 +151,12 @@ verify_consumer_prefix() {
                 "$install_prefix" "$(uname -m)"
             bash "$repo_root/.github/scripts/verify-shared-exports.sh" \
                 "$install_prefix/lib/liblance_c.dylib" \
-                "$install_prefix/include/lance" macos
+                "$install_prefix/include/lance" macos "$abi_baseline"
             ;;
         Linux)
             bash "$repo_root/.github/scripts/verify-shared-exports.sh" \
                 "$install_prefix/lib/liblance_c.so" \
-                "$install_prefix/include/lance" linux
+                "$install_prefix/include/lance" linux "$abi_baseline"
             ;;
         *)
             echo "unsupported platform: $(uname -s)" >&2

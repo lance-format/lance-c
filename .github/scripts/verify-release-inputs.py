@@ -4,7 +4,6 @@
 
 """Validate the version and the stable Lance dependency source before packaging."""
 
-import os
 import re
 import subprocess
 import sys
@@ -48,18 +47,10 @@ def main():
     manifest = tomllib.loads(Path("Cargo.toml").read_text())
     packages = tomllib.loads(Path("Cargo.lock").read_text())["package"]
     version = manifest["package"]["version"]
-    expected = os.environ.get("EXPECTED_VERSION")
-    if expected and expected != version:
-        raise SystemExit(f"Expected lance-c {expected}, but Cargo.toml specifies {version}")
-    if os.environ.get("GITHUB_REF_TYPE") == "tag" and os.environ["GITHUB_REF_NAME"] != f"v{version}":
-        raise SystemExit(f"Release tag must be v{version}")
     if not any(package["name"] == "lance-c" and package["version"] == version for package in packages):
         raise SystemExit(f"Cargo.lock must record lance-c {version}")
     subprocess.run([sys.executable, ".github/scripts/sync-version-header.py", "--check"], check=True)
     verify_stable_lance(manifest, packages)
-    if output := os.environ.get("GITHUB_OUTPUT"):
-        with Path(output).open("a") as stream:
-            stream.write(f"version={version}\n")
 
 
 if __name__ == "__main__":

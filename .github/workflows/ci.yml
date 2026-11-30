@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright The Lance Authors
 
 name: CI
+run-name: CI (${{ github.sha }})
 on:
   push:
     branches:
@@ -27,7 +28,87 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 
 jobs:
+  source:
+    name: Resolve CI inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      reuse: ${{ steps.source.outputs.reuse }}
+      version: ${{ steps.source.outputs.version }}
+      tree: ${{ steps.source.outputs.tree }}
+      package: ${{ steps.source.outputs.package }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Resolve source and package inputs
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/release-workflow.py ci
+
+  packages-unix:
+    name: SDK (${{ matrix.target }})
+    needs: source
+    if: needs.source.outputs.reuse != 'true' && needs.source.outputs.package == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            container: quay.io/pypa/manylinux_2_28_x86_64@sha256:d086f64cddcace250ef0f0073583c51b8298159303290a730c9f59bd91edfd2c
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            container: quay.io/pypa/manylinux_2_28_aarch64@sha256:34a5e614a4eb26f73f8bf44cbbf2acf8011620453d03ea35a58537bb3cde44de
+            # ARM64 static consumer linking can exceed the normal job cap.
+            timeout: 240
+          - runner: macos-15
+            target: aarch64-apple-darwin
+    uses: ./.github/workflows/package.yml
+    with:
+      runner: ${{ matrix.runner }}
+      target: ${{ matrix.target }}
+      container: ${{ matrix.container || '' }}
+      timeout: ${{ matrix.timeout || 90 }}
+      version: ${{ needs.source.outputs.version }}
+      tree: ${{ needs.source.outputs.tree }}
+
+  packages-windows:
+    name: SDK (${{ matrix.target }})
+    needs: source
+    if: needs.source.outputs.reuse != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            architecture: x64
+            generator: Visual Studio 17 2022
+            toolset: ''
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            architecture: ARM64
+            generator: Visual Studio 18 2026
+            toolset: ClangCL
+    uses: ./.github/workflows/package.yml
+    with:
+      runner: ${{ matrix.runner }}
+      target: ${{ matrix.target }}
+      architecture: ${{ matrix.architecture }}
+      generator: ${{ matrix.generator }}
+      toolset: ${{ matrix.toolset }}
+      version: ${{ needs.source.outputs.version }}
+      tree: ${{ needs.source.outputs.tree }}
   lint:
+    needs: source
+    if: needs.source.outputs.reuse != 'true'
     name: Format & License
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -38,6 +119,8 @@ jobs:
           components: rustfmt
       - name: Check formatting
         run: cargo fmt -- --check
+      - name: Test release artifact selection
+        run: python3 .github/scripts/test-release-workflow.py
       - name: Check SPDX license headers
         run: |
           MISSING=""
@@ -45,7 +128,11 @@ jobs:
             -name '*.rs' -o -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \
             -o -name '*.cmake' -o -name 'CMakeLists.txt' -o -name '*.py' -o -name '*.sh' \
           \)) build.rs CMakeLists.txt Cargo.toml; do
-            if ! head -5 "$f" | grep -q 'SPDX-License-Identifier'; then
+            case "$f" in
+              src/*.rs|tests/*.rs) lines=2 ;;
+              *) lines=5 ;;
+            esac
+            if ! head -n "$lines" "$f" | grep -q 'SPDX-License-Identifier'; then
               MISSING="$MISSING $f"
             fi
           done
@@ -55,6 +142,8 @@ jobs:
           fi
 
   clippy:
+    needs: source
+    if: needs.source.outputs.reuse != 'true'
     name: Clippy
     runs-on: ubuntu-24.04
     container: quay.io/pypa/manylinux_2_28_x86_64@sha256:d086f64cddcace250ef0f0073583c51b8298159303290a730c9f59bd91edfd2c
@@ -69,9 +158,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/setup-protoc
       - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
   test-linux:
+    needs: source
+    if: needs.source.outputs.reuse != 'true'
     name: Tests (Linux)
     runs-on: ubuntu-24.04
     container: quay.io/pypa/manylinux_2_28_x86_64@sha256:d086f64cddcace250ef0f0073583c51b8298159303290a730c9f59bd91edfd2c
@@ -104,16 +195,15 @@ jobs:
         run: bash .github/scripts/verify-cxx-headers.sh
       - uses: ./.github/actions/setup-protoc
       - name: Build library artifacts
-        run: cargo build --lib
-      - name: Verify shared-library exports
-        run: bash .github/scripts/verify-shared-exports.sh target/debug/liblance_c.so include/lance linux .github/abi-baseline/v0.2.0-exports.txt
+        run: cargo build --locked --lib
       - name: Test export baseline verification
         run: bash .github/scripts/test-shared-exports-baseline.sh linux
       - name: Run tests
-        run: cargo test
+        run: cargo test --locked
       - name: Run C/C++ compilation tests
-        run: cargo test --test compile_and_run_test -- --ignored
+        run: cargo test --locked --test compile_and_run_test -- --ignored
       - name: Verify CMake package and consumer linkage
+        if: needs.source.outputs.package != 'true'
         run: bash .github/scripts/verify-cmake-consumer.sh --from-target-dir target/debug
       - name: Verify GCC C11 and C++20 consumers
         shell: bash
@@ -131,6 +221,8 @@ jobs:
             grep -Fx "rows: 512, version: 2"
 
   test-sanitizers:
+    needs: source
+    if: needs.source.outputs.reuse != 'true'
     name: Tests (Linux, sanitizers)
     runs-on: ubuntu-24.04
     # The manylinux static Clang ships without compiler-rt sanitizer runtimes.
@@ -208,11 +300,13 @@ jobs:
             /tmp/sanitizer-smoke.cpp -o /tmp/sanitizer-smoke-cpp
           /tmp/sanitizer-smoke-cpp
       - name: Run C consumer under sanitizers
-        run: cargo test --test compile_and_run_test -- --ignored test_c_compilation_and_execution
+        run: cargo test --locked --test compile_and_run_test -- --ignored test_c_compilation_and_execution
       - name: Run C++ consumer under sanitizers
-        run: cargo test --test compile_and_run_test -- --ignored test_cpp_compilation_and_execution
+        run: cargo test --locked --test compile_and_run_test -- --ignored test_cpp_compilation_and_execution
 
   test-macos:
+    needs: source
+    if: needs.source.outputs.reuse != 'true'
     name: Tests (macOS)
     runs-on: macos-15
     timeout-minutes: 45
@@ -243,23 +337,25 @@ jobs:
       - name: Test macOS export linker arguments
         run: python3 .github/scripts/test-macos-exports.py
       - name: Build library artifacts
-        run: cargo build --lib
-      - name: Verify shared-library exports
-        run: bash .github/scripts/verify-shared-exports.sh target/debug/liblance_c.dylib include/lance macos .github/abi-baseline/v0.2.0-exports.txt
+        run: cargo build --locked --lib
       - name: Test export baseline verification
         run: bash .github/scripts/test-shared-exports-baseline.sh macos
       - name: Report and free cached test build headroom
         run: bash .github/scripts/free-macos-consumer-space.sh target/debug
       - name: Run tests
-        run: cargo test
+        run: cargo test --locked
       - name: Run C/C++ compilation tests
-        run: cargo test --test compile_and_run_test -- --ignored
+        run: cargo test --locked --test compile_and_run_test -- --ignored
       - name: Report and free package-verification disk headroom
+        if: needs.source.outputs.package != 'true'
         run: bash .github/scripts/free-macos-consumer-space.sh target/debug
       - name: Verify installed package and consumer data read
+        if: needs.source.outputs.package != 'true'
         run: bash .github/scripts/verify-cmake-consumer.sh --from-target-dir target/debug
 
   test-windows:
+    needs: source
+    if: needs.source.outputs.reuse != 'true'
     name: Tests (Windows x64)
     runs-on: windows-2022
     timeout-minutes: 180
@@ -270,10 +366,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.95.0
       - uses: Swatinem/rust-cache@v2
         with:
-          # Corrosion writes dependencies under the CMake build tree.
-          workspaces: |
-            . -> target
-            . -> build/x64/Release/cargo/build
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Record Windows runtime baseline
         shell: pwsh
@@ -283,19 +375,7 @@ jobs:
             Format-List
           rustc --version --verbose
           cmake --version
-      - name: Install protoc
-        shell: pwsh
-        run: |
-          $version = '29.3'
-          $archive = "protoc-$version-win64.zip"
-          Invoke-WebRequest `
-            "https://github.com/protocolbuffers/protobuf/releases/download/v$version/$archive" `
-            -OutFile "$env:RUNNER_TEMP\$archive"
-          Expand-Archive "$env:RUNNER_TEMP\$archive" `
-            -DestinationPath "$env:RUNNER_TEMP\protoc" -Force
-          "$env:RUNNER_TEMP\protoc\bin" |
-            Out-File -FilePath $env:GITHUB_PATH -Append
-          & "$env:RUNNER_TEMP\protoc\bin\protoc.exe" --version
+      - uses: ./.github/actions/setup-protoc
       - name: Test Windows dependency guard
         run: |
           pwsh -File .github/scripts/test-windows-runtime-dependencies.ps1
@@ -313,36 +393,15 @@ jobs:
           cmake "-DTEST_ROOT=$env:RUNNER_TEMP\prebuilt-crt"
           "-DTEST_GENERATOR=Visual Studio 17 2022" -DTEST_PLATFORM=x64
           -P cmake/test_prebuilt_crt.cmake
-      - name: Configure
-        run: >
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          -DCMAKE_BUILD_TYPE=Release -DLANCE_C_CRT_STATIC=ON
-      - name: Build
-        run: cmake --build build --config Release --parallel 4
-      - name: Install to staging prefix
-        run: cmake --install build --prefix stage --config Release
-      - name: Verify staged package and installed consumers
-        run: >
-          pwsh -File .github/scripts/verify-windows-staging.ps1
-          -Prefix stage -SourceRoot .
-          -WorkDir "$env:RUNNER_TEMP\lance-c-windows-acceptance"
-          -AbiBaseline ".github/abi-baseline/v0.2.0-exports.txt"
-      # Package acceptance above covers the Release CMake build. The Rust test
-      # suite and the C/C++ FFI harness build their own debug library, so run
-      # them after the staged-package evidence has been produced.
       - name: Run Rust tests
-        run: cargo test
+        run: cargo test --locked
       - name: Run C/C++ compilation tests
-        run: cargo test --test compile_and_run_test -- --ignored
-      - name: Upload staged package
-        uses: actions/upload-artifact@v4
-        with:
-          name: lance-c-windows-x86_64-pc-windows-msvc
-          path: stage
-          if-no-files-found: error
-          retention-days: 14
+        run: cargo test --locked --test compile_and_run_test -- --ignored
+
 
   test-windows-arm64:
+    needs: source
+    if: needs.source.outputs.reuse != 'true'
     name: Tests (Windows ARM64)
     runs-on: windows-11-arm
     timeout-minutes: 240
@@ -363,21 +422,7 @@ jobs:
           rustc --version --verbose
           cargo --version
           cmake --version
-      - name: Install protoc x64 build tool
-        shell: pwsh
-        run: |
-          # protoc 29.3 has no Windows ARM64 archive. This x64 executable is a
-          # code-generation tool only; the Rust and C++ build targets are native.
-          $version = '29.3'
-          $archive = "protoc-$version-win64.zip"
-          Invoke-WebRequest `
-            "https://github.com/protocolbuffers/protobuf/releases/download/v$version/$archive" `
-            -OutFile "$env:RUNNER_TEMP\$archive"
-          Expand-Archive "$env:RUNNER_TEMP\$archive" `
-            -DestinationPath "$env:RUNNER_TEMP\protoc" -Force
-          "$env:RUNNER_TEMP\protoc\bin" |
-            Out-File -FilePath $env:GITHUB_PATH -Append
-          & "$env:RUNNER_TEMP\protoc\bin\protoc.exe" --version
+      - uses: ./.github/actions/setup-protoc
       - name: Test Windows dependency guard
         run: |
           pwsh -File .github/scripts/test-windows-runtime-dependencies.ps1
@@ -395,68 +440,15 @@ jobs:
           cmake "-DTEST_ROOT=$env:RUNNER_TEMP\prebuilt-crt"
           "-DTEST_GENERATOR=Visual Studio 18 2026" -DTEST_PLATFORM=ARM64
           -DTEST_TOOLSET=ClangCL -P cmake/test_prebuilt_crt.cmake
-      - name: Configure
-        run: >
-          cmake -S . -B build -G "Visual Studio 18 2026" -A ARM64 -T ClangCL
-          -DCMAKE_BUILD_TYPE=Release -DLANCE_C_CRT_STATIC=ON
-      - name: Assert ARM64 ClangCL configuration
-        shell: pwsh
-        run: |
-          $cache = Get-Content -LiteralPath build\CMakeCache.txt
-          if ($cache -notcontains 'CMAKE_GENERATOR:INTERNAL=Visual Studio 18 2026') {
-            throw 'CMake did not select Visual Studio 18 2026'
-          }
-          if ($cache -notcontains 'CMAKE_GENERATOR_PLATFORM:INTERNAL=ARM64') {
-            throw 'CMake did not select the ARM64 platform'
-          }
-          if (-not ($cache -match '^CMAKE_GENERATOR_TOOLSET(?::[^=]+)?=ClangCL$')) {
-            throw 'CMake did not select the ClangCL toolset'
-          }
-          $compilerFiles = @(
-            Get-ChildItem -LiteralPath build\CMakeFiles -Recurse `
-              -Filter CMakeCCompiler.cmake | Select-Object -First 1
-            Get-ChildItem -LiteralPath build\CMakeFiles -Recurse `
-              -Filter CMakeCXXCompiler.cmake | Select-Object -First 1
-          )
-          if ($compilerFiles.Count -ne 2 -or $compilerFiles -contains $null) {
-            throw 'CMake did not emit both C and CXX compiler configuration files'
-          }
-          foreach ($compilerFile in $compilerFiles) {
-            $compilerConfig = Get-Content -LiteralPath $compilerFile.FullName -Raw
-            if ($compilerConfig -notmatch
-                'set\(CMAKE_C(?:XX)?_COMPILER_ID "Clang"\)') {
-              throw "CMake compiler ID is not Clang in $($compilerFile.FullName)"
-            }
-            if ($compilerConfig -notmatch
-                '(?i)set\(CMAKE_C(?:XX)?_COMPILER ".*[/\\]Llvm[/\\]Arm64[/\\]bin[/\\]clang-cl\.exe"\)') {
-              throw "CMake compiler is not the Visual Studio ARM64 clang-cl: $($compilerFile.FullName)"
-            }
-          }
-      - name: Build
-        run: cmake --build build --config Release --parallel 4
-      - name: Install to staging prefix
-        run: cmake --install build --prefix stage --config Release
-      - name: Verify staged package and installed consumers
-        run: >
-          pwsh -File .github/scripts/verify-windows-staging.ps1
-          -Prefix stage -SourceRoot .
-          -WorkDir "$env:RUNNER_TEMP\lance-c-windows-arm64-acceptance"
-          -Architecture ARM64 -CMakeGenerator "Visual Studio 18 2026"
-          -CMakeToolset ClangCL
-          -AbiBaseline ".github/abi-baseline/v0.2.0-exports.txt"
       - name: Run Rust tests
-        run: cargo test
+        run: cargo test --locked
       - name: Run C/C++ compilation tests
-        run: cargo test --test compile_and_run_test -- --ignored
-      - name: Upload staged package
-        uses: actions/upload-artifact@v4
-        with:
-          name: lance-c-windows-aarch64-pc-windows-msvc
-          path: stage
-          if-no-files-found: error
-          retention-days: 14
+        run: cargo test --locked --test compile_and_run_test -- --ignored
+
 
   rustdoc:
+    needs: source
+    if: needs.source.outputs.reuse != 'true'
     name: Rustdoc
     runs-on: ubuntu-24.04
     container: quay.io/pypa/manylinux_2_28_x86_64@sha256:d086f64cddcace250ef0f0073583c51b8298159303290a730c9f59bd91edfd2c
@@ -469,9 +461,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/setup-protoc
       - name: Check documentation
-        run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 
   api-docs:
+    needs: source
+    if: needs.source.outputs.reuse != 'true'
     name: API docs (Doxygen)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -483,6 +477,8 @@ jobs:
         run: bash .github/scripts/check-doxygen.sh
 
   msrv:
+    needs: source
+    if: needs.source.outputs.reuse != 'true'
     name: MSRV (1.95.0)
     runs-on: ubuntu-24.04
     container: quay.io/pypa/manylinux_2_28_x86_64@sha256:d086f64cddcace250ef0f0073583c51b8298159303290a730c9f59bd91edfd2c
@@ -495,28 +491,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/setup-protoc
       - name: Check MSRV
-        run: cargo check --all-targets
-
-  license-headers:
-    name: License headers
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - name: Check Rust files for SPDX headers
-        run: |
-          MISSING=""
-          for f in $(find src tests -name '*.rs'); do
-            if ! head -2 "$f" | grep -q 'SPDX-License-Identifier'; then
-              MISSING="$MISSING $f"
-            fi
-          done
-          if [ -n "$MISSING" ]; then
-            echo "Missing SPDX license header in:$MISSING"
-            exit 1
-          fi
+        run: cargo check --locked --all-targets
 
   abi-types:
+    needs: source
+    if: needs.source.outputs.reuse != 'true'
     name: ABI types (v0.2.0)
     runs-on: ubuntu-24.04
     timeout-minutes: 10

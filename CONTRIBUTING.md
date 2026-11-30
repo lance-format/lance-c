@@ -16,7 +16,7 @@ Read [AGENTS.md](https://github.com/lance-format/lance-c/blob/main/AGENTS.md) be
 - Linux x86_64 for the pinned Doxygen installer. Other hosts can install Doxygen 1.12.0 and pass `DOXYGEN_BIN` instead.
 - Optional: `abigail-tools` for the ABI type check, and sanitizer runtimes for the native consumer tests.
 
-The release platform matrix is defined in `.github/workflows/release.yml`. The macOS deployment target is defined in `.github/baseline.env`. See the full build contract in [Building, Packaging, and Releasing](https://github.com/lance-format/lance-c/blob/main/docs/building-and-packaging.md).
+The release platform matrix is defined in `.github/workflows/ci.yml`. The macOS deployment target is defined in `.github/baseline.env`. See the full build contract in [Building, Packaging, and Releasing](https://github.com/lance-format/lance-c/blob/main/docs/building-and-packaging.md).
 
 ## Build
 

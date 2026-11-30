@@ -110,7 +110,7 @@ On Windows, shared linkage also removes the `/MT` static-CRT requirement for con
 <a id="from-source-via-cargo-rust-developers"></a>
 ## Building from source via Cargo
 
-Use the `rust-version` in the checked-out `Cargo.toml` as the Rust minimum. Source builds also require **CMake 3.22+** and **`protoc`**. The release platform matrix and macOS deployment target are defined in the repository. [`release.yml`](https://github.com/lance-format/lance-c/blob/main/.github/workflows/release.yml) · [`.github/baseline.env`](https://github.com/lance-format/lance-c/blob/main/.github/baseline.env)
+Use the `rust-version` in the checked-out `Cargo.toml` as the Rust minimum. Source builds also require **CMake 3.22+** and **`protoc`**. The release platform matrix and macOS deployment target are defined in the repository. [`ci.yml`](https://github.com/lance-format/lance-c/blob/main/.github/workflows/ci.yml) · [`.github/baseline.env`](https://github.com/lance-format/lance-c/blob/main/.github/baseline.env)
 
 | Component | Target / minimum |
 | --- | --- |
@@ -256,67 +256,18 @@ The install prefix contains `lib/lance_c.dll`, its import library `lib/lance_c.d
 <a id="releasing"></a>
 ## Releasing
 
-Pushing a `v*.*.*` tag runs [`release.yml`](https://github.com/lance-format/lance-c/blob/main/.github/workflows/release.yml). It builds five full `.tar.zst` SDKs for the supported targets and verifies the libraries, exports, and static and shared consumers from the extracted archives. It checks the uploaded archives against their checksums before attaching them to a GitHub Release. Beta tags (`v*-beta.*`) are published as GitHub pre-releases. Stable tags publish a normal release. Generated notes are grouped by [`.github/release.yml`](https://github.com/lance-format/lance-c/blob/main/.github/release.yml).
+Prepare each release in one pull request with the final binding version, the exact stable Lance dependencies from crates.io, the updated lockfile, and the public version header. Include any package or documentation changes and put the complete release notes under a `### X.Y.Z` heading in `CHANGELOG.md`. Use the full package version in the heading for beta or release-candidate builds.
 
-<a id="pre-tag-documentation-check"></a>
-### Pre-tag documentation check
+After editing `Cargo.toml`, refresh the lockfile and the public version macros before opening the PR.
 
-Run these checks on the source commit you intend to tag. Confirm that `Cargo.toml` pins every Lance dependency to the same exact stable version on crates.io and that `Cargo.lock` resolves those crates from the registry.
+```bash
+LANCE_C_VERSION=X.Y.Z
+cargo update --workspace
+python3 .github/scripts/sync-version-header.py "$LANCE_C_VERSION"
+```
 
-1. Scan the user-facing docs for release-specific versions and promises:
-   ```bash
-   grep -RInE '(^|[^0-9A-Za-z])v?[0-9]+\.[0-9]+\.[0-9]+([^0-9A-Za-z]|$)|0\.[0-9]+\.x|current release|latest release|next release|unreleased|will (adopt|publish|ship)|maintained release' README.md docs examples ports recipes .github/abi-baseline/README.md
-   ```
-   The scan also matches this checklist and historical compatibility facts; review each match rather than deleting it. Every remaining match must be historical provenance, a compatibility floor, or a pinned build dependency (for example a core revision, ABI baseline, minimum toolchain, or Corrosion release), a placeholder such as `vX.Y.Z`, or the exact release being cut. Remove or rewrite present-tense claims about a release version, the current stable release, the next release, or future core adoption.
-2. Confirm release links: stable downloads use `/releases/latest`, history uses `/releases`, and `/releases/tag/<tag>` links are only for historical facts.
-3. Compare the archive names and checksum conventions in the docs with `release.yml` and the planned release assets. If the supported platform matrix, core version, or ABI baseline changes, update the docs in the same release commit.
-4. Confirm the README and guide do not name the release being cut as current and do not state what an unreleased version will contain.
+[CI](https://github.com/lance-format/lance-c/blob/main/.github/workflows/ci.yml) checks the final inputs and tests the packaged SDK on all five targets. Wait for the release PR's CI to pass before merging. CI on `main` reuses a successful PR run when it covered the same Git tree.
 
-<a id="recommended-cut-a-release-via-actions-ui"></a>
-### Cut a release from `main` via Actions UI
+After the PR merges and the release is authorized, run [Release](https://github.com/lance-format/lance-c/actions/workflows/release.yml) on `main`, enter the merged PR number, and enable **Publish the approved release**. The workflow selects the already-tested SDKs, uploads the archives and checksums, and tags the merged commit. It uses the PR's changelog entry as the release notes and verifies the public tag and assets. Preview versions are marked as pre-releases.
 
-The **Create Release** workflow runs on demand from `main`. Its inputs select the lance-c version and tag. Both tag channels build against the stable crates.io Lance release recorded in `Cargo.toml` and `Cargo.lock`. [Workflow source](https://github.com/lance-format/lance-c/blob/main/.github/workflows/create-release.yml)
-
-1. Open Actions → **Create Release** → **Run workflow** on `main`.
-2. Choose the version and channel:
-   - `release_type` selects `patch`, `minor`, `major`, or `current`. Choose `current` to keep the existing major, minor, and patch numbers.
-   - `release_channel` selects the lance-c tag. Choose `stable` for `vX.Y.Z` or `preview` for `vX.Y.Z-beta.N` with the next available beta number.
-   - Leave `dry_run` on for the first run to check the computed tag and version.
-3. On protected `main`, merge the version update through a pull request and confirm the dry run selects the approved version with `release_type: current` and the chosen channel. Run with `dry_run` off to cut the release. When the workflow changes the version, it updates `Cargo.toml`, `Cargo.lock`, and `include/lance/version.h` before tagging and dispatching the **Release** workflow.
-4. Run the post-publication check below before announcing the release.
-
-<a id="manual-fallback"></a>
-### Tag an approved release commit manually
-
-Use the tag-triggered **Release** workflow for a maintenance branch or an approved candidate on `main`.
-
-1. Set `LANCE_C_VERSION` to the candidate version without the `v` prefix. Update the package version in `Cargo.toml`, refresh `Cargo.lock`, and synchronize the public version macros.
-   ```bash
-   LANCE_C_VERSION=X.Y.Z
-   cargo update -p lance-c
-   python3 .github/scripts/sync-version-header.py "$LANCE_C_VERSION"
-   python3 .github/scripts/sync-version-header.py --check
-   cargo metadata --locked --format-version 1 >/dev/null
-   ```
-2. Push the candidate to the maintenance branch or merge its pull request into `main`. Set `CANDIDATE_BRANCH` to the branch containing the candidate and run the five-platform packaging and installed-consumer checks. The workflow reads the lance-c version from `Cargo.toml` and checks it against `Cargo.lock`, the public header, and the optional `version` input. It verifies the Lance registry inputs and builds with the committed lockfile. A run on a branch uploads build artifacts and skips GitHub Release publication.
-   ```bash
-   gh workflow run release.yml --repo lance-format/lance-c \
-     --ref "$CANDIDATE_BRANCH"
-   ```
-3. Confirm the run passed on the approved commit and set `CANDIDATE_SHA` to its full SHA. Push an annotated tag at that commit to trigger publication.
-   ```bash
-   TAG="v$LANCE_C_VERSION"
-   git tag -a "$TAG" "$CANDIDATE_SHA" -m "Release $TAG"
-   git push origin "refs/tags/$TAG"
-   ```
-
-<a id="post-publication-check"></a>
-### Post-publication check
-
-After `release.yml` publishes the GitHub Release:
-
-1. Open the release page and compare every archive, `.sha256`, `.sha512`, and `SHA512SUMS` name with the docs table and quickstart. Fix any mismatch in a follow-up docs commit before announcing the release.
-2. Download `SHA512SUMS` and at least one archive from the published release. Verify the checksum, unpack the archive, and run the README quickstart from the published tag, including `git clone --branch`.
-3. Confirm `https://github.com/lance-format/lance-c/releases/latest` resolves to the intended stable release. A preview release must not become the latest stable download.
-4. Re-run the stale-release scan from the pre-tag check. Fix any doc that names the wrong tag, calls a version current, or promises an unreleased version, then merge the docs fix and re-check its links.
-5. Check every local link and release/download URL touched by the release. The examples and API guide must match the installed archive's headers.
+If a job fails, rerun the failed jobs. SDK consumer tests reuse their completed build artifacts. Publication resumes missing draft uploads and verifies previously uploaded assets before publishing. CI retains the SDK artifacts for 30 days.
