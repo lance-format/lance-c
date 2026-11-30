@@ -18,7 +18,7 @@ This document provides platform-specific build instructions, binary packaging co
 
 ## Published prebuilt archives
 
-Each release `.tar.xz` archive unpacks an install prefix containing:
+Each full SDK archive unpacks an install prefix containing the following files.
 
 - Public headers under `include/lance/`: the umbrella `lance.h`, the C domain headers, `lance.hpp`, and the C++ declaration/inline headers under `include/lance/detail/` (the v0.2.0 archive contains only `lance.h` and `lance.hpp`; check the archive for its exact header set)
 - Static and shared libraries under `lib/` (plus `lib/lance_c.dll.lib` on Windows)
@@ -30,15 +30,15 @@ In the published archives, Linux and macOS release shared libraries (`liblance_c
 
 ### Stable release archives
 
-Stable downloads are on the [latest stable release](https://github.com/lance-format/lance-c/releases/latest); the [releases page](https://github.com/lance-format/lance-c/releases) lists every release and its notes. Stable releases publish the five prebuilt archives listed below, plus per-archive `.sha256` and `.sha512` files and a five-line `SHA512SUMS` that verifies all five archives. Replace `<release-tag>` below with the tag you downloaded, including its `v` prefix.
+Stable downloads are on the [latest stable release](https://github.com/lance-format/lance-c/releases/latest). Each release publishes one full SDK per target, with individual `.sha256` and `.sha512` files and a five-line `SHA512SUMS` manifest. The table shows the `.tar.zst` filenames. For a release that lists `.tar.xz` on its download page, use that filename and its matching checksum. CMake 3.22 or later can extract either archive with `cmake -E tar xf <archive>` from the desired install directory.
 
 | Platform | Archive | Runtime & ABI contract |
 | --- | --- | --- |
-| Linux `x86_64` | `lance-c-<release-tag>-x86_64-unknown-linux-gnu.tar.xz` | `glibc >= 2.28`; allowed `DT_NEEDED`: `libgcc_s.so.1`, `libm.so.6`, `libc.so.6`, `libpthread.so.0`, `libdl.so.2`, `ld-linux-x86-64.so.2`; C++20 for `lance.hpp` |
-| Linux `aarch64` | `lance-c-<release-tag>-aarch64-unknown-linux-gnu.tar.xz` | `glibc >= 2.28`; allowed `DT_NEEDED`: `libgcc_s.so.1`, `libm.so.6`, `libc.so.6`, `libpthread.so.0`, `libdl.so.2`, `ld-linux-aarch64.so.1`; C++20 for `lance.hpp` |
-| macOS `arm64` | `lance-c-<release-tag>-aarch64-apple-darwin.tar.xz` | Apple silicon (`minos 11.0`); C++20 for `lance.hpp` |
-| Windows `x86_64` | `lance-c-<release-tag>-x86_64-pc-windows-msvc.tar.xz` | Windows x64, MSVC static CRT (`/MT`, `LanceC_STATIC_CRT=ON`); C++20 for `lance.hpp` |
-| Windows `ARM64` | `lance-c-<release-tag>-aarch64-pc-windows-msvc.tar.xz` | Windows 11 ARM64, MSVC static CRT (`/MT`, `LanceC_STATIC_CRT=ON`); C++20 for `lance.hpp` |
+| Linux `x86_64` | `lance-c-<release-tag>-x86_64-unknown-linux-gnu.tar.zst` | `glibc >= 2.28`; allowed `DT_NEEDED`: `libgcc_s.so.1`, `libm.so.6`, `libc.so.6`, `libpthread.so.0`, `libdl.so.2`, `ld-linux-x86-64.so.2`; C++20 for `lance.hpp` |
+| Linux `aarch64` | `lance-c-<release-tag>-aarch64-unknown-linux-gnu.tar.zst` | `glibc >= 2.28`; allowed `DT_NEEDED`: `libgcc_s.so.1`, `libm.so.6`, `libc.so.6`, `libpthread.so.0`, `libdl.so.2`, `ld-linux-aarch64.so.1`; C++20 for `lance.hpp` |
+| macOS `arm64` | `lance-c-<release-tag>-aarch64-apple-darwin.tar.zst` | Apple silicon (`minos 11.0`); C++20 for `lance.hpp` |
+| Windows `x86_64` | `lance-c-<release-tag>-x86_64-pc-windows-msvc.tar.zst` | Windows x64, MSVC static CRT (`/MT`, `LanceC_STATIC_CRT=ON`); C++20 for `lance.hpp` |
+| Windows `ARM64` | `lance-c-<release-tag>-aarch64-pc-windows-msvc.tar.zst` | Windows 11 ARM64, MSVC static CRT (`/MT`, `LanceC_STATIC_CRT=ON`); C++20 for `lance.hpp` |
 
 The table lists the `DT_NEEDED` entries [`verify-linux-staging.sh`](https://github.com/lance-format/lance-c/blob/main/.github/scripts/verify-linux-staging.sh) allows for each Linux target, not the exact set every archive must contain. The `ld-linux-*` loader is allowed as the program interpreter rather than required, and glibc 2.28 keeps `libpthread` and `libdl` separate; the staging check prints the dependencies it observes. The stable prebuilt baseline is these five targets: Linux x86_64 and AArch64 with glibc 2.28+, Apple silicon macOS, and Windows x64 and ARM64 with the static `/MT` CRT. C consumers need C11; the C++ wrapper needs C++20.
 
@@ -256,7 +256,7 @@ The install prefix contains `lib/lance_c.dll`, its import library `lib/lance_c.d
 <a id="releasing"></a>
 ## Releasing
 
-Pushing a `v*.*.*` tag runs [`release.yml`](https://github.com/lance-format/lance-c/blob/main/.github/workflows/release.yml), which builds five prebuilt `.tar.xz` archives (Linux `x86_64` and `aarch64` targeting `glibc 2.28`, macOS `arm64`, and Windows `x86_64` and `aarch64`), verifies exports/runtime dependencies/consumers, and attaches the archives and checksums to a GitHub Release. Beta tags (`v*-beta.*`) are published as GitHub pre-releases; stable tags publish a normal release. Generated notes are grouped by [`.github/release.yml`](https://github.com/lance-format/lance-c/blob/main/.github/release.yml).
+Pushing a `v*.*.*` tag runs [`release.yml`](https://github.com/lance-format/lance-c/blob/main/.github/workflows/release.yml). It builds five full `.tar.zst` SDKs for the supported targets and verifies the libraries, exports, and static and shared consumers from the extracted archives. It checks the uploaded archives against their checksums before attaching them to a GitHub Release. Beta tags (`v*-beta.*`) are published as GitHub pre-releases. Stable tags publish a normal release. Generated notes are grouped by [`.github/release.yml`](https://github.com/lance-format/lance-c/blob/main/.github/release.yml).
 
 <a id="pre-tag-documentation-check"></a>
 ### Pre-tag documentation check

@@ -123,38 +123,31 @@ jobs:
         run: cmake --install build --prefix stage
       - name: Strip release shared library
         run: bash .github/scripts/strip-release-shared.sh stage "${{ runner.os }}"
+      - name: Pack and extract the full SDK
+        id: pack
+        shell: bash
+        env:
+          ARCHIVE: lance-c-v${{ needs.verify-inputs.outputs.version }}-${{ matrix.target }}${{ matrix.artifact_suffix }}.tar.zst
+        run: |
+          cmake -E chdir stage cmake "-DARCHIVE=../$ARCHIVE" -P ../.github/scripts/pack-release.cmake
+          mkdir extracted
+          cmake -E chdir extracted cmake -E tar xf "../$ARCHIVE"
+          test -s extracted/share/licenses/lance-c/LICENSE
+          echo "archive=$ARCHIVE" >>"$GITHUB_OUTPUT"
       - name: Verify Linux shared-library exports
         if: runner.os == 'Linux'
-        run: bash .github/scripts/verify-shared-exports.sh stage/lib/liblance_c.so stage/include/lance linux .github/abi-baseline/v0.2.0-exports.txt
+        run: bash .github/scripts/verify-shared-exports.sh extracted/lib/liblance_c.so extracted/include/lance linux .github/abi-baseline/v0.2.0-exports.txt
       - name: Verify macOS shared-library exports
         if: runner.os == 'macOS'
-        run: bash .github/scripts/verify-shared-exports.sh stage/lib/liblance_c.dylib stage/include/lance macos .github/abi-baseline/v0.2.0-exports.txt
-      - name: Verify Linux staged runtime dependencies
+        run: bash .github/scripts/verify-shared-exports.sh extracted/lib/liblance_c.dylib extracted/include/lance macos .github/abi-baseline/v0.2.0-exports.txt
+      - name: Verify Linux packaged runtime dependencies
         if: runner.os == 'Linux'
-        run: bash .github/scripts/verify-linux-staging.sh stage ${{ matrix.target }}
-      - name: Verify macOS staged libraries
+        run: bash .github/scripts/verify-linux-staging.sh extracted ${{ matrix.target }}
+      - name: Verify macOS packaged libraries
         if: runner.os == 'macOS'
-        run: bash .github/scripts/verify-macos-staging.sh stage ${{ matrix.architecture }}
-      - name: Smoke-test staged package with CMake consumer
-        run: bash .github/scripts/verify-cmake-consumer.sh --from-install-prefix stage
-      - name: Tar
-        id: pack
-        env:
-          XZ_OPT: -T0
-          VERSION: ${{ needs.verify-inputs.outputs.version }}
-        run: |
-          TARGET=${{ matrix.target }}
-          SUFFIX=${{ matrix.artifact_suffix }}
-          ARCHIVE="lance-c-v${VERSION}-${TARGET}${SUFFIX}.tar.xz"
-          tar -C stage -cJf "${ARCHIVE}" .
-          if command -v shasum > /dev/null 2>&1; then
-            shasum -a 256 "${ARCHIVE}" > "${ARCHIVE}.sha256"
-            shasum -a 512 "${ARCHIVE}" > "${ARCHIVE}.sha512"
-          else
-            sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256"
-            sha512sum "${ARCHIVE}" > "${ARCHIVE}.sha512"
-          fi
-          echo "archive=${ARCHIVE}" >>"$GITHUB_OUTPUT"
+        run: bash .github/scripts/verify-macos-staging.sh extracted ${{ matrix.architecture }}
+      - name: Smoke-test extracted SDK with CMake consumer
+        run: bash .github/scripts/verify-cmake-consumer.sh --from-install-prefix extracted
       - name: Upload as workflow artifact
         uses: actions/upload-artifact@v4
         with:
@@ -233,33 +226,25 @@ jobs:
         run: cmake --build build --config Release --parallel 4
       - name: Install to staging prefix
         run: cmake --install build --prefix stage --config Release
-      - name: Verify staged package and installed consumers
+      - name: Pack and extract the full SDK
+        id: pack
+        shell: bash
+        env:
+          ARCHIVE: lance-c-v${{ needs.verify-inputs.outputs.version }}-${{ matrix.target }}.tar.zst
+        run: |
+          cmake -E chdir stage cmake "-DARCHIVE=../$ARCHIVE" -P ../.github/scripts/pack-release.cmake
+          mkdir extracted
+          cmake -E chdir extracted cmake -E tar xf "../$ARCHIVE"
+          echo "archive=$ARCHIVE" >>"$GITHUB_OUTPUT"
+      - name: Verify extracted SDK and installed consumers
         run: >
           pwsh -File .github/scripts/verify-windows-staging.ps1
-          -Prefix stage -SourceRoot .
+          -Prefix extracted -SourceRoot .
           -WorkDir "$env:RUNNER_TEMP\lance-c-windows-${{ matrix.architecture }}-acceptance"
           -Architecture ${{ matrix.architecture }}
           -CMakeGenerator "${{ matrix.generator }}"
           -CMakeToolset "${{ matrix.toolset }}"
           -AbiBaseline ".github/abi-baseline/v0.2.0-exports.txt"
-      - name: Tar
-        id: pack
-        shell: bash
-        env:
-          XZ_OPT: -T0
-          VERSION: ${{ needs.verify-inputs.outputs.version }}
-        run: |
-          TARGET=${{ matrix.target }}
-          ARCHIVE="lance-c-v${VERSION}-${TARGET}.tar.xz"
-          tar -C stage -cJf "${ARCHIVE}" .
-          if command -v shasum > /dev/null 2>&1; then
-            shasum -a 256 "${ARCHIVE}" > "${ARCHIVE}.sha256"
-            shasum -a 512 "${ARCHIVE}" > "${ARCHIVE}.sha512"
-          else
-            sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256"
-            sha512sum "${ARCHIVE}" > "${ARCHIVE}.sha512"
-          fi
-          echo "archive=${ARCHIVE}" >>"$GITHUB_OUTPUT"
       - name: Upload as workflow artifact
         uses: actions/upload-artifact@v4
         with:
@@ -272,29 +257,40 @@ jobs:
           retention-days: 14
 
   publish:
-    name: Publish GitHub Release
+    name: Verify and publish SDK archives
     needs: [build, build-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    if: startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-      - name: Aggregate SHA512SUMS
+      - name: Verify release checksums and write SHA512SUMS
+        working-directory: dist
         run: |
-          cd dist
-          cat *.sha512 > SHA512SUMS
-          ls -lah
+          shopt -s nullglob
+          archives=(*.tar.zst)
+          if [ "${#archives[@]}" -ne 5 ]; then
+            echo "Expected five SDK archives, found ${#archives[@]}" >&2
+            exit 1
+          fi
+          sha256sum --check --strict "${archives[@]/%/.sha256}"
+          cat "${archives[@]/%/.sha512}" > SHA512SUMS
+          sha512sum --check --strict SHA512SUMS
       - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/*.tar.xz
-            dist/*.sha256
-            dist/*.sha512
+            dist/*.tar.zst
+            dist/*.tar.zst.sha256
+            dist/*.tar.zst.sha512
             dist/SHA512SUMS
+          body: |
+            Download `lance-c-<tag>-<target>.tar.zst` for your platform. Each archive contains the full C/C++ SDK with static and shared libraries, headers, the license, and CMake and pkg-config metadata. Windows archives also include `lance_c.dll.lib`.
+
+            Verify the download with its `.sha256` or `.sha512` file, or with `SHA512SUMS`. Extract the archive with CMake 3.22+ using `cmake -E tar xf <archive>`.
           generate_release_notes: true
           fail_on_unmatched_files: true
           prerelease: ${{ contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
