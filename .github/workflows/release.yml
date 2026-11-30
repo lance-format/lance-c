@@ -257,11 +257,10 @@ jobs:
           retention-days: 14
 
   publish:
-    name: Publish GitHub Release
+    name: Verify and publish SDK archives
     needs: [build, build-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    if: startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -270,10 +269,17 @@ jobs:
       - name: Verify release checksums and write SHA512SUMS
         working-directory: dist
         run: |
-          sha256sum --check --strict *.tar.zst.sha256
-          cat *.tar.zst.sha512 > SHA512SUMS
+          shopt -s nullglob
+          archives=(*.tar.zst)
+          if [ "${#archives[@]}" -ne 5 ]; then
+            echo "Expected five SDK archives, found ${#archives[@]}" >&2
+            exit 1
+          fi
+          sha256sum --check --strict "${archives[@]/%/.sha256}"
+          cat "${archives[@]/%/.sha512}" > SHA512SUMS
           sha512sum --check --strict SHA512SUMS
       - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |

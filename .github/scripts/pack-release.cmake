@@ -14,5 +14,8 @@ file(ARCHIVE_CREATE OUTPUT "${ARCHIVE}" PATHS .
 get_filename_component(archive_name "${ARCHIVE}" NAME)
 file(SHA256 "${ARCHIVE}" archive_sha256)
 file(SHA512 "${ARCHIVE}" archive_sha512)
-file(WRITE "${ARCHIVE}.sha256" "${archive_sha256}  ${archive_name}\n")
-file(WRITE "${ARCHIVE}.sha512" "${archive_sha512}  ${archive_name}\n")
+# The Linux release job checks the sidecars from every platform with GNU sum.
+file(CONFIGURE OUTPUT "${ARCHIVE}.sha256"
+    CONTENT "${archive_sha256}  ${archive_name}\n" NEWLINE_STYLE UNIX)
+file(CONFIGURE OUTPUT "${ARCHIVE}.sha512"
+    CONTENT "${archive_sha512}  ${archive_name}\n" NEWLINE_STYLE UNIX)
