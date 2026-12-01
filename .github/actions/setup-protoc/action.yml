@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright The Lance Authors
 
 name: Set up protoc
-description: Install checksum-verified protoc for Linux x86_64 or aarch64
+description: Install protoc for Linux and Windows
 inputs:
   install-prefix:
     description: Prefix for the protoc binary and bundled .proto includes
@@ -11,9 +11,25 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Install protoc
+    - name: Install protoc on Linux
+      if: runner.os == 'Linux'
       shell: bash
       env:
         PROTOC_VERSION: "25.3"
         PROTOC_INSTALL_PREFIX: ${{ inputs.install-prefix }}
       run: bash "$GITHUB_ACTION_PATH/install.sh"
+    - name: Install protoc on Windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        # Windows ARM64 also uses this x64 code generator.
+        $version = '29.3'
+        $archive = "protoc-$version-win64.zip"
+        Invoke-WebRequest `
+          "https://github.com/protocolbuffers/protobuf/releases/download/v$version/$archive" `
+          -OutFile "$env:RUNNER_TEMP\$archive"
+        Expand-Archive "$env:RUNNER_TEMP\$archive" `
+          -DestinationPath "$env:RUNNER_TEMP\protoc" -Force
+        "$env:RUNNER_TEMP\protoc\bin" |
+          Out-File -FilePath $env:GITHUB_PATH -Append
+        & "$env:RUNNER_TEMP\protoc\bin\protoc.exe" --version

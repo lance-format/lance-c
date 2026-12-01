@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright The Lance Authors
 
-"""Synchronize the public lance-c version macros with a release version.
+"""Synchronize the public lance-c version macros with a Cargo package version.
 
-The release workflow runs this after `cargo set-version`. With --check it only
-verifies the header, which is useful before tagging a release manually.
+Update the header while preparing the release pull request. CI uses --check to
+verify that the committed macros match Cargo.toml.
 """
 
 from __future__ import annotations
