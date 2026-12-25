@@ -52,44 +52,59 @@ mod substrait_aggregate;
 
 use substrait_aggregate::{AggregateKind, aggregate_plan};
 
-/// Build the lance-c cdylib/staticlib once per test binary and return the path
-/// to the shared library and include dir.
+/// Run `cargo rustc --lib --crate-type <crate_type>` with test-injected Cargo
+/// variables stripped so nested builds reuse fingerprints cleanly.
+fn build_lance_c_crate_type(crate_type: &str) -> (PathBuf, PathBuf) {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let cargo_bin = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+
+    // `cargo test` injects package and build-script variables (`OUT_DIR`,
+    // `CARGO_PKG_*`, `CARGO_MANIFEST_*`, etc.) into the test process.
+    // Dependencies like `ring` emit `cargo:rerun-if-env-changed` for those
+    // variables, so inheriting them in a nested `cargo rustc` invalidates
+    // fingerprints and forces a full dependency rebuild.
+    let mut command = Command::new(cargo_bin);
+    command
+        .args(["rustc", "--lib", "--crate-type", crate_type])
+        .current_dir(&manifest_dir);
+    for (key, _) in std::env::vars_os() {
+        if let Some(name) = key.to_str()
+            && (name == "OUT_DIR"
+                || name == "CARGO"
+                || name == "CARGO_CRATE_NAME"
+                || name == "CARGO_BIN_NAME"
+                || name == "CARGO_PRIMARY_PACKAGE"
+                || name.starts_with("CARGO_MANIFEST_")
+                || name.starts_with("CARGO_PKG_"))
+        {
+            command.env_remove(&key);
+        }
+    }
+
+    let status = command.status().expect("Failed to run cargo rustc");
+    assert!(
+        status.success(),
+        "cargo rustc --crate-type {crate_type} failed"
+    );
+
+    let target_dir = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| manifest_dir.join("target"))
+        .join("debug");
+
+    (manifest_dir, target_dir)
+}
+
+/// Build the lance-c cdylib once per test binary and return the path to the
+/// shared library and include dir. Skipping `staticlib` avoids archiving the
+/// multi-gigabyte debug static archive for tests that only link the shared
+/// library.
 fn build_lance_c() -> (PathBuf, PathBuf) {
     static BUILT: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
 
     BUILT
         .get_or_init(|| {
-            let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-            let cargo_bin = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-
-            // `cargo test` injects package and build-script variables (`OUT_DIR`,
-            // `CARGO_PKG_*`, `CARGO_MANIFEST_*`, etc.) into the test process.
-            // Dependencies like `ring` emit `cargo:rerun-if-env-changed` for those
-            // variables, so inheriting them in a nested `cargo build` invalidates
-            // fingerprints and forces a full dependency rebuild.
-            let mut command = Command::new(cargo_bin);
-            command.args(["build", "--lib"]).current_dir(&manifest_dir);
-            for (key, _) in std::env::vars_os() {
-                if let Some(name) = key.to_str()
-                    && (name == "OUT_DIR"
-                        || name == "CARGO"
-                        || name == "CARGO_CRATE_NAME"
-                        || name == "CARGO_BIN_NAME"
-                        || name == "CARGO_PRIMARY_PACKAGE"
-                        || name.starts_with("CARGO_MANIFEST_")
-                        || name.starts_with("CARGO_PKG_"))
-                {
-                    command.env_remove(&key);
-                }
-            }
-
-            let status = command.status().expect("Failed to run cargo build");
-            assert!(status.success(), "cargo build failed");
-
-            let target_dir = std::env::var_os("CARGO_TARGET_DIR")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| manifest_dir.join("target"))
-                .join("debug");
+            let (manifest_dir, target_dir) = build_lance_c_crate_type("cdylib");
 
             // Find the shared library.
             let lib_path = if cfg!(target_os = "macos") {
@@ -119,6 +134,26 @@ fn build_lance_c() -> (PathBuf, PathBuf) {
 
             let include_dir = manifest_dir.join("include");
             (lib_path, include_dir)
+        })
+        .clone()
+}
+
+/// Build the lance-c staticlib once per test binary for tests that link the
+/// static archive directly.
+#[cfg(target_os = "linux")]
+fn build_lance_c_static() -> PathBuf {
+    static BUILT_STATIC: OnceLock<PathBuf> = OnceLock::new();
+
+    BUILT_STATIC
+        .get_or_init(|| {
+            let (_, target_dir) = build_lance_c_crate_type("staticlib");
+            let static_library = target_dir.join("liblance_c.a");
+            assert!(
+                static_library.exists(),
+                "Static library not found at {}",
+                static_library.display()
+            );
+            static_library
         })
         .clone()
 }
@@ -1826,9 +1861,7 @@ fn test_raw_file_native_compilation_and_execution() {
 #[test]
 #[ignore = "requires a C compiler, Python 3, and building the static library"]
 fn test_static_oss_transport() {
-    let (shared_library, _) = build_lance_c();
-    let static_library = shared_library.with_file_name("liblance_c.a");
-    assert!(static_library.exists(), "static library was not built");
+    let static_library = build_lance_c_static();
     let status = Command::new("python3")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/static_oss_transport_test.py"))
         .arg(static_library)
